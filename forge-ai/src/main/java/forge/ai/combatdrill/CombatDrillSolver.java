@@ -33,6 +33,8 @@ public final class CombatDrillSolver {
         public boolean fly, reach, fs, ds, dt, tr, me, vg, ll, ind, df, hx;
         /** Ward cost (generic mana); only used in the evaluation. */
         public int wd;
+        /** Extra board value for abilities the search does not model (approximate mode); only used in the evaluation. */
+        public int xv;
 
         public Creature() { }
 
@@ -57,6 +59,7 @@ public final class CombatDrillSolver {
             if (df) sb.append(" df");
             if (hx) sb.append(" hx");
             if (wd > 0) sb.append(" wd").append(wd);
+            if (xv > 0) sb.append(" xv").append(xv);
             return sb.toString();
         }
     }
@@ -323,7 +326,7 @@ public final class CombatDrillSolver {
     /** Board value of a creature (evaluation function). */
     public static int creatureValue(Creature c) {
         return 6 * c.p + 4 * c.t + (c.fly ? 4 : 0) + (c.fs ? 3 : 0) + (c.ds ? 6 : 0) + (c.dt ? 4 : 0) + (c.tr ? 2 : 0)
-                + (c.me ? 2 : 0) + (c.vg ? 2 : 0) + (c.ll ? 3 : 0) + (c.ind ? 5 : 0) + (c.hx ? 1 : 0) + c.wd
+                + (c.me ? 2 : 0) + (c.vg ? 2 : 0) + (c.ll ? 3 : 0) + (c.ind ? 5 : 0) + (c.hx ? 1 : 0) + c.wd + c.xv
                 - (c.df ? 6 : 0);
     }
 
@@ -386,7 +389,7 @@ public final class CombatDrillSolver {
     }
 
     static boolean identical(Creature x, Creature y) {
-        return x.p == y.p && x.t == y.t && x.fly == y.fly && x.reach == y.reach && x.fs == y.fs && x.ds == y.ds
+        return x.xv == y.xv && x.p == y.p && x.t == y.t && x.fly == y.fly && x.reach == y.reach && x.fs == y.fs && x.ds == y.ds
                 && x.dt == y.dt && x.tr == y.tr && x.me == y.me && x.vg == y.vg && x.ll == y.ll && x.ind == y.ind
                 && x.df == y.df && x.hx == y.hx && x.wd == y.wd;
     }

@@ -307,6 +307,38 @@ public class AiController {
         }
     }
 
+    /**
+     * forge-debias fix (research build): an enters-the-battlefield effect the AI would rather not run is still no reason to
+     * keep the permanent in hand when every targeted part either may choose no target or can only target opponents and
+     * their permanents. Untargeted parts count as harmless here only when they are choices (name, number, color, type).
+     */
+    private static boolean etbEffectCannotHurtAi(final SpellAbility exSA, final Card host) {
+        for (SpellAbility cur = exSA; cur != null; cur = cur.getSubAbility()) {
+            if (cur.usesTargeting()) {
+                final forge.game.spellability.TargetRestrictions tr = cur.getTargetRestrictions();
+                if (tr.getMinTargets(host, cur) == 0) {
+                    continue;
+                }
+                for (final String v : tr.getValidTgts()) {
+                    if (!(v.startsWith("Opponent") || v.contains("OppCtrl") || v.contains("OppOwn"))) {
+                        return false;
+                    }
+                }
+            } else if (cur == exSA) {
+                final ApiType a = cur.getApi();
+                if (a != ApiType.NameCard && a != ApiType.ChooseNumber && a != ApiType.ChooseColor && a != ApiType.ChooseType
+                        && !cur.hasParam("Defined") && a != ApiType.Earthbend) {
+                    return false;
+                }
+                if (cur.hasParam("Defined") && !cur.getParam("Defined").startsWith("Enchanted")
+                        && !cur.getParam("Defined").startsWith("Self")) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private boolean checkETBEffectsPreparedCard(final Card card, final SpellAbility sa, final ApiType api) {
         final Player activator = sa.getActivatingPlayer();
 
@@ -350,7 +382,8 @@ public class AiController {
                 exSA = exSA.copy(activator);
 
                 // These checks only work if the Executing SpellAbility is an Ability_Sub.
-                if (exSA instanceof AbilitySub && !doTrigger(exSA, false)) {
+                if (exSA instanceof AbilitySub && !doTrigger(exSA, false)
+                        && !(api == null && etbEffectCannotHurtAi(exSA, card))) {
                     return false;
                 }
             }
@@ -442,6 +475,10 @@ public class AiController {
                 if (api == null && card.isCreature() && !ComputerUtilAbility.isFullyTargetable(exSA) &&
                         (ComputerUtil.aiLifeInDanger(activator, true, 0) || "BadETB".equals(tr.getParam("AILogic")))) {
                     // trigger will not run due to lack of targets and we 1. desperately need a creature or 2. are happy about that
+                    continue;
+                }
+                if (api == null && etbEffectCannotHurtAi(exSA, card)) {
+                    // forge-debias fix: declining an optional or opponent-only effect is no reason to keep the permanent in hand
                     continue;
                 }
                 return false;
@@ -971,7 +1008,24 @@ public class AiController {
         }
     }
 
+    /** Research diagnostic (forge-debias audit only, observation): decisions for spells in hand. Off unless FORGE_DIAG is set. */
+    public static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger> DIAG =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final boolean DIAG_ON = System.getenv("FORGE_DIAG") != null;
+
     private AiPlayDecision canPlayAndPayFor(final SpellAbility sa) {
+        final Card diagHost = sa.getHostCard();
+        final boolean diag = DIAG_ON && sa.isSpell() && diagHost != null && diagHost.isInZone(forge.game.zone.ZoneType.Hand);
+        final AiPlayDecision d = canPlayAndPayForDiag(sa);
+        if (diag) {
+            final boolean lands = player.getLandsInPlay().size() >= diagHost.getCMC();
+            DIAG.computeIfAbsent(diagHost.getName() + "\t" + d + "\t" + (lands ? "L" : "l"),
+                    k -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+        }
+        return d;
+    }
+
+    private AiPlayDecision canPlayAndPayForDiag(final SpellAbility sa) {
         AITimeoutTracker.check();
         final Card host = sa.getHostCard();
 
@@ -1641,7 +1695,8 @@ public class AiController {
             return;
         }
         final forge.ai.combatdrill.CombatDrillAttack.Config cfg = new forge.ai.combatdrill.CombatDrillAttack.Config();
-        cfg.mode = "decisive".equalsIgnoreCase(getProperty(AiProps.COMBAT_DRILL_MODE))
+        cfg.mode = "near".equalsIgnoreCase(getProperty(AiProps.COMBAT_DRILL_MODE))
+                ? forge.ai.combatdrill.CombatDrillAttack.Mode.NEAR : "decisive".equalsIgnoreCase(getProperty(AiProps.COMBAT_DRILL_MODE))
                 ? forge.ai.combatdrill.CombatDrillAttack.Mode.DECISIVE : forge.ai.combatdrill.CombatDrillAttack.Mode.ALWAYS;
         cfg.minPly = getIntProperty(AiProps.COMBAT_DRILL_MIN_PLY);
         cfg.maxPly = getIntProperty(AiProps.COMBAT_DRILL_MAX_PLY);
@@ -1649,6 +1704,7 @@ public class AiController {
         cfg.maxCreatures = getIntProperty(AiProps.COMBAT_DRILL_MAX_CREATURES);
         cfg.verbose = getBoolProperty(AiProps.COMBAT_DRILL_VERBOSE);
         cfg.cautious = getBoolProperty(AiProps.COMBAT_DRILL_CAUTIOUS);
+        cfg.approx = getBoolProperty(AiProps.COMBAT_DRILL_APPROX);
         forge.ai.combatdrill.CombatDrillAttack.refine(attacker, combat, cfg);
     }
 
@@ -3071,9 +3127,15 @@ public class AiController {
                         sa.setLastStateBattlefield(game.getLastStateBattlefield());
                         sa.setLastStateGraveyard(game.getLastStateGraveyard());
                     }
-                    final AiPlayDecision opinion;
+                    AiPlayDecision opinion;
                     try {
                         opinion = ruling == ComboPlan.Ruling.PLAY ? AiPlayDecision.WillPlay : canPlayAndPayFor(sa);
+                    } catch (final AITimeoutTracker.Expired e) {
+                        throw e;
+                    } catch (final RuntimeException e) {
+                        // one ability the AI cannot judge must not cost it every other play at this priority
+                        System.err.println("AI could not evaluate " + sa.getHostCard() + ": " + e);
+                        opinion = AiPlayDecision.CantPlayAi;
                     } finally {
                         // reset LastStateBattlefield - also when the deadline fired inside canPlayAndPayFor
                         sa.clearLastState();

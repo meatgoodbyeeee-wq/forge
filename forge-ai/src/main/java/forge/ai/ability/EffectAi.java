@@ -313,6 +313,13 @@ public class EffectAi extends SpellAbilityAi {
             } else if (logic.equals("Fight")) {
                 return FightAi.canFight(ai, sa, 0, 0);
             } else if (logic.equals("Pump")) {
+                if (!sa.usesTargeting()) {
+                    // e.g. Giant Koi: affects its own host for the turn, so it is only worth it once that creature attacks
+                    final boolean attacking = phase.is(PhaseType.COMBAT_DECLARE_ATTACKERS, ai) && game.getCombat() != null
+                            && game.getCombat().isAttacking(sa.getHostCard());
+                    return attacking ? new AiAbilityDecision(100, AiPlayDecision.WillPlay)
+                            : new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
                 sa.resetTargets();
                 List<Card> options = CardUtil.getValidCardsToTarget(sa);
                 options = CardLists.filterControlledBy(options, ai);

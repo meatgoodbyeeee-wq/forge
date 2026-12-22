@@ -66,7 +66,7 @@ public class LifeSetAi extends SpellAbilityAi {
                 }
             }
         } else {
-            if (sa.getParam("Defined").equals("Player")) {
+            if ("Player".equals(sa.getParam("Defined"))) {
                 if (amount == 0) {
                     return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
                 } else if (myLife > amount) { // will decrease computer's life

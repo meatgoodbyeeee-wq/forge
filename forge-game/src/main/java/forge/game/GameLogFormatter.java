@@ -32,8 +32,34 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
                 : String.format("%dm : %02ds", minutes, seconds);
     }
 
+    // L1/L2' research helper (observation only): append one line to the file named by env L1_LOG.
+    /** The game being recorded; copies made for rollouts have their own log and must not write. Null: record every game. */
+    public static volatile GameLog recordedLog;
+
+    private void l1Write(final String line) {
+        if (recordedLog != null && recordedLog != log) {
+            return;
+        }
+        try {
+            final String path = System.getenv("L1_LOG");
+            if (path != null) {
+                java.nio.file.Files.write(java.nio.file.Paths.get(path), (line + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            }
+        } catch (Throwable t) {
+            // never affect the game
+        }
+    }
+
+    @Override
+    public GameLogEntry visit(GameEventGameStarted ev) {
+        l1Write("START");
+        return null;
+    }
+
     @Override
     public GameLogEntry visit(GameEventGameOutcome ev) {
+        l1Write("END|" + ev.winningPlayerName());
         // Match Duration
         if (log.getMatchStartMillis() >= 0) { // defend against it somehow still never being set
             long durationMillis = System.currentTimeMillis() - log.getMatchStartMillis();
@@ -309,6 +335,9 @@ public class GameLogFormatter extends IGameEventVisitor.Base<GameLogEntry> {
         }
         final ZoneType from = ev.from().zoneType();
         final ZoneType to = ev.to().zoneType();
+        if (from == ZoneType.Library && to == ZoneType.Hand && ev.card() != null) {
+            l1Write("DRAW|" + ev.card().getName() + "|" + ev.card().getOwner().getName());
+        }
         // Log mid-game ante additions (e.g. Contract from Below, Demonic Attorney)
         if (to == ZoneType.Ante && from != ZoneType.Ante) {
             final CardView c = ev.card();

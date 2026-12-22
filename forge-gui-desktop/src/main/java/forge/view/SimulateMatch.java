@@ -1,6 +1,9 @@
 package forge.view;
 
 import java.io.File;
+import forge.game.card.Card;
+import forge.game.player.Player;
+import forge.game.zone.ZoneType;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -132,6 +135,18 @@ public class SimulateMatch {
             rules.setGamesPerMatch(matchSize);
         }
 
+        if (params.containsKey("pairs")) {
+            simulatePairs(params, rules, seed == null ? 1 : seed, outputGamelog);
+            System.out.flush();
+            return;
+        }
+
+        if (params.containsKey("h2h")) {
+            simulateHeadToHead(params, rules, seed == null ? 1 : seed);
+            System.out.flush();
+            return;
+        }
+
         if (params.containsKey("t")) {
             simulateTournament(params, rules, outputGamelog);
             System.out.flush();
@@ -237,15 +252,18 @@ public class SimulateMatch {
         System.out.println("\tA - AI profile per player, in the same order as the decks (e.g. -a Default Experimental)");
         System.out.println("\tc - Clock flag. Set the maximum time in seconds before calling the match a draw, defaults to 120.");
         System.out.println("\tmc - Flat Monte Carlo AI refinement for this run, on, max or off (default off in simulations; max = desktop strength). Prints timing statistics at the end when on.");
+        System.out.println("\tpairs - K N: every pair of the decks in D once, both players on the AI profile given with -a; plays part K (from 0) of N.");
+        System.out.println("\th2h - Compare two AI profiles (-a A B) on random pairs of the decks in D for the given number of seconds. Each pair is played twice with the profiles swapped.");
         System.out.println("\tq - Quiet flag. Output just the game result, not the entire game log.");
     }
 
-    public static void simulateSingleMatch(final Match mc, int iGame, boolean outputGamelog) {
+    public static Game simulateSingleMatch(final Match mc, int iGame, boolean outputGamelog) {
         final StopWatch sw = new StopWatch();
         sw.start();
 
         final Game g1 = mc.createGame();
         g1.setNoGUIUser();
+        forge.game.GameLogFormatter.recordedLog = g1.getGameLog();
         if (flatMonteCarlo != null) {
             g1.AI_FLAT_MONTE_CARLO = flatMonteCarlo;
             g1.AI_FLAT_MONTE_CARLO_MAX = Boolean.TRUE.equals(flatMonteCarloMax);
@@ -278,11 +296,118 @@ public class SimulateMatch {
             System.out.println(l);
         }
 
+        // Research hook (FORGE_SIM_SEEN=1): per player, every own non-token card that left the library during the game
+        // (opening hand and draws, approximately: mill and library exile count too), with its final zone.
+        if (System.getenv("FORGE_SIM_SEEN") != null) {
+            System.out.printf("Timeouts: %d\t%d%n", 1 + iGame, forge.util.AITimeoutTracker.EXPIRED_COUNT.getAndSet(0));
+            if (System.getenv("FORGE_DIAG") != null) {
+                for (String key : new java.util.ArrayList<>(forge.ai.AiController.DIAG.keySet())) {
+                    System.out.printf("Diag:\t%d\t%s\t%d%n", 1 + iGame, key, forge.ai.AiController.DIAG.remove(key).get());
+                }
+            }
+            for (forge.game.player.Player p : g1.getRegisteredPlayers()) {
+                StringBuilder seen = new StringBuilder();
+                for (forge.game.card.Card c : p.getAllCards()) {
+                    if (c.isToken() || c.getOwner() != p || c.getPaperCard() == null || c.getZone() == null
+                            || c.getZone().getZoneType() == forge.game.zone.ZoneType.Library) {
+                        continue;
+                    }
+                    seen.append(c.getPaperCard().getName()).append('@').append(c.getZone().getZoneType()).append('|');
+                }
+                System.out.printf("Seen: %d\t%s\t%s\t%d\t%s%n", 1 + iGame, p.getName(),
+                        p.equals(g1.getStartingPlayer()) ? "play" : "draw", g1.getPhaseHandler().getTurn(), seen);
+            }
+        }
+
         // If both players life totals to 0 in a single turn, the game should end in a draw
         if (g1.getOutcome().isDraw()) {
             System.out.printf("\nGame Result: Game %d ended in a Draw! Took %d ms.%n", 1 + iGame, sw.getTime());
         } else {
             System.out.printf("\nGame Result: Game %d ended in %d ms. %s has won!\n%n", 1 + iGame, sw.getTime(), g1.getOutcome().getWinningLobbyPlayer().getName());
+        }
+        return g1;
+    }
+
+    /** Every pair of decks once with the same AI profile on both sides, split into parts; each game has its own seed. */
+    private static void simulatePairs(Map<String, List<String>> params, GameRules rules, long seed, boolean outputGamelog) {
+        final File[] files = new File(params.get("D").get(0)).listFiles((dir, name) -> name.endsWith(".dck"));
+        final int part = Integer.parseInt(params.get("pairs").get(0));
+        final int parts = Integer.parseInt(params.get("pairs").get(1));
+        final int limit = params.containsKey("n") ? Integer.parseInt(params.get("n").get(0)) : Integer.MAX_VALUE;
+        final String profile = params.containsKey("a") ? params.get("a").get(0) : "";
+        if (files == null || !profile.isEmpty() && !AiProfileUtil.getProfilesDisplayList().contains(profile)) {
+            throw new IllegalArgumentException("Bad deck folder or unknown AI profile " + profile);
+        }
+        Arrays.sort(files);
+        int index = -1;
+        int played = 0;
+        for (int x = 0; x < files.length; x++) {
+            for (int y = x + 1; y < files.length; y++) {
+                index++;
+                if (index % parts != part || played >= limit) {
+                    continue;
+                }
+                MyRandom.setRandom(new Random(seed * 1_000_003L + index));
+                final List<RegisteredPlayer> pp = new ArrayList<>();
+                for (int seat = 0; seat < 2; seat++) {
+                    final Deck d = DeckSerializer.fromFile(files[(seat + index / parts) % 2 == 0 ? x : y]);
+                    final RegisteredPlayer rp = new RegisteredPlayer(d);
+                    rp.setPlayer(GamePlayerUtil.createAiPlayer(d.getName(), seat, profile));
+                    pp.add(rp);
+                }
+                simulateSingleMatch(new Match(rules, pp, "Pairs"), played++, outputGamelog);
+            }
+        }
+        if (Boolean.TRUE.equals(flatMonteCarlo)) {
+            System.out.println(FlatMonteCarloStats.summary());
+        }
+    }
+
+    /** Random deck pairs, each played twice from the same seed with the two AI profiles swapped: 50% means no effect. */
+    private static void simulateHeadToHead(Map<String, List<String>> params, GameRules rules, long seed) {
+        final List<String> profiles = params.get("a");
+        final File[] files = new File(params.get("D").get(0)).listFiles((dir, name) -> name.endsWith(".dck"));
+        if (profiles == null || profiles.size() != 2 || files == null || files.length < 2) {
+            System.out.println("h2h needs -a <profile A> <profile B> and -D <folder with at least two decks>");
+            return;
+        }
+        Arrays.sort(files);
+        final long end = System.currentTimeMillis() + 1000L * Long.parseLong(params.get("h2h").get(0));
+        final Random pick = new Random(seed);
+        for (int n = 0; System.currentTimeMillis() < end; n++) {
+            final int x = pick.nextInt(files.length);
+            final int y = (x + 1 + pick.nextInt(files.length - 1)) % files.length;
+            final long gameSeed = pick.nextLong();
+            for (int swap = 0; swap < 2; swap++) {
+                MyRandom.setRandom(new Random(gameSeed));
+                final List<RegisteredPlayer> pp = new ArrayList<>();
+                for (int seat = 0; seat < 2; seat++) {
+                    final Deck d = DeckSerializer.fromFile(files[seat == 0 ? x : y]);
+                    final String profile = profiles.get(seat ^ swap);
+                    final RegisteredPlayer rp = new RegisteredPlayer(d);
+                    rp.setPlayer(GamePlayerUtil.createAiPlayer(d.getName() + "#" + seat + "#" + (seat ^ swap), seat, profile));
+                    pp.add(rp);
+                }
+                final Match mc = new Match(rules, pp, "H2H");
+                System.out.println("H2H-PAIR " + n + " " + swap + " " + files[x].getName() + " " + files[y].getName());
+                final Game g = simulateSingleMatch(mc, 0, false);
+                for (final Player pl : g.getRegisteredPlayers()) {
+                    // every nonland card that left the library, and whether it was still in hand at the end
+                    final StringBuilder seen = new StringBuilder("H2H-SEEN\t").append(pl.getName()).append('\t');
+                    for (final Card c : pl.getAllCards()) {
+                        if (c.getOwner() == pl && c.getPaperCard() != null && c.getZone() != null && !c.isToken() && !c.isLand() && !c.isInZone(ZoneType.Library)) {
+                            seen.append(c.getPaperCard().getName()).append(c.isInZone(ZoneType.Hand) ? "@H|" : "@P|");
+                        }
+                    }
+                    System.out.println(seen);
+                }
+            }
+        }
+        if (forge.ai.combatdrill.CombatDrillStats.isUsed()) {
+            System.out.println(forge.ai.combatdrill.CombatDrillStats.summary());
+        }
+        if (Boolean.TRUE.equals(flatMonteCarlo)) {
+            System.out.println(FlatMonteCarloStats.summary());
         }
     }
 

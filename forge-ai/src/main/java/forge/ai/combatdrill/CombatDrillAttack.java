@@ -44,7 +44,12 @@ public final class CombatDrillAttack {
         /** Use the search result whenever it is strictly better than the original attack. */
         ALWAYS,
         /** Only when the search proves a win the original attack misses, or the original attack loses by force. */
-        DECISIVE
+        DECISIVE,
+        /**
+         * Like DECISIVE, but only results close enough that cards drawn later cannot change them: a win by our next
+         * attack, or losing to the opponent's very next attack.
+         */
+        NEAR
     }
 
     /** Settings (from the AI profile). */
@@ -60,6 +65,8 @@ public final class CombatDrillAttack {
          * decisive overrides; the basic engine cannot see instants.
          */
         public boolean cautious;
+        /** Search boards with unmodeled abilities too, treating each creature as its current P/T and keywords. */
+        public boolean approx;
     }
 
     private CombatDrillAttack() { }
@@ -112,6 +119,28 @@ public final class CombatDrillAttack {
     private static boolean isOwnEtbTrigger(Trigger t) {
         return t.getMode() == TriggerType.ChangesZone && "Battlefield".equals(t.getParam("Destination"))
                 && "Card.Self".equals(t.getParam("ValidCard"));
+    }
+
+    /** Approximate mode: a creature with abilities is worth more than its body, so do not trade it off as a vanilla one. */
+    private static int abilityValue(Card c) {
+        int n = 0;
+        for (Trigger t : c.getTriggers()) {
+            if (!fromModeledKeyword(t) && !isOwnEtbTrigger(t)) {
+                n++;
+            }
+        }
+        for (StaticAbility st : c.getStaticAbilities()) {
+            if (!fromModeledKeyword(st)) {
+                n++;
+            }
+        }
+        for (SpellAbility sa : c.getSpellAbilities()) {
+            ZoneType z = sa.getRestrictions() == null ? null : sa.getRestrictions().getZone();
+            if (!sa.isSpell() && !fromModeledKeyword(sa) && (z == null || z == ZoneType.Battlefield)) {
+                n++;
+            }
+        }
+        return Math.min(12, 4 * n);
     }
 
     static Creature toCreature(Card c) {
@@ -188,7 +217,7 @@ public final class CombatDrillAttack {
             return false;
         }
         for (Card c : mine) {
-            String why = unsupportedReason(c);
+            String why = cfg.approx ? null : unsupportedReason(c);
             if (why != null) {
                 CombatDrillStats.skip(why.startsWith("keyword") ? "keyword" : why);
                 if (cfg.verbose) {
@@ -198,7 +227,7 @@ public final class CombatDrillAttack {
             }
         }
         for (Card c : theirs) {
-            String why = unsupportedReason(c);
+            String why = cfg.approx ? null : unsupportedReason(c);
             if (why != null) {
                 CombatDrillStats.skip(why.startsWith("keyword") ? "keyword" : why);
                 if (cfg.verbose) {
@@ -216,6 +245,10 @@ public final class CombatDrillAttack {
         for (int i = 0; i < me.length; i++) {
             Card c = myList.get(i);
             me[i] = toCreature(c);
+            if (cfg.approx) {
+                me[i].t = Math.max(1, me[i].t - c.getDamage());
+                me[i].xv = abilityValue(c);
+            }
             if (combat.isAttacking(c)) {
                 preferred |= 1 << i;
             } else if (!CombatUtil.canAttack(c, opp)) {
@@ -227,6 +260,10 @@ public final class CombatDrillAttack {
         }
         for (int i = 0; i < op.length; i++) {
             op[i] = toCreature(opList.get(i));
+            if (cfg.approx) {
+                op[i].t = Math.max(1, op[i].t - opList.get(i).getDamage());
+                op[i].xv = abilityValue(opList.get(i));
+            }
             if (opList.get(i).isTapped()) {
                 oppTapped |= 1 << i;
             }
@@ -280,6 +317,14 @@ public final class CombatDrillAttack {
             CombatDrillStats.skip("held back (open mana)");
             return false;
         }
+        if (cfg.mode == Mode.NEAR) {
+            boolean nearWin = choice.value >= 997 && choice.preferredValue < 997;
+            boolean nearLoss = choice.preferredValue <= -998 && choice.value > -998;
+            if (!nearWin && !nearLoss) {
+                CombatDrillStats.skip("not near");
+                return false;
+            }
+        }
         if (clsBest == 1 && clsPref != 1) {
             CombatDrillStats.foundWins.incrementAndGet();
         } else if (clsPref == -1 && clsBest != -1) {
@@ -300,6 +345,20 @@ public final class CombatDrillAttack {
             } else if (want && !combat.isAttacking(c) && CombatUtil.canAttack(c, opp)) {
                 combat.addAttacker(c, opp);
             }
+        }
+        if (cfg.approx && !CombatUtil.validateAttackers(combat)) {
+            // e.g. "can't attack alone" or an attack requirement: put the original declaration back
+            for (int i = 0; i < myList.size(); i++) {
+                Card c = myList.get(i);
+                boolean was = (preferred >> i & 1) != 0;
+                if (!was && combat.isAttacking(c)) {
+                    combat.removeFromCombat(c);
+                } else if (was && !combat.isAttacking(c)) {
+                    combat.addAttacker(c, opp);
+                }
+            }
+            CombatDrillStats.skip("illegal attack reverted");
+            return false;
         }
         CombatDrillStats.overrides.incrementAndGet();
         return true;
