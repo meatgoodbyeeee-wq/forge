@@ -161,6 +161,8 @@ public class ChooseCardAi extends SpellAbilityAi {
         if (logic.isEmpty()) {
             // Base Logic is choose "best"
             choice = ComputerUtilCard.getBestAI(options);
+        } else if ("KeepOneType".equals(logic)) {
+            choice = WholeSpellAi.creatureToSpare(ai, options);
         } else if ("WorstCard".equals(logic)) {
             choice = ComputerUtilCard.getWorstAI(options);
         } else if ("OwnCard".equals(logic)) {

@@ -223,7 +223,7 @@ public class ComputerUtil {
         }
 
         // TargetValidTargeting gets biggest bonus
-        if (tgt.getSAValidTargeting() != null) {
+        if (tgt != null && tgt.getSAValidTargeting() != null) {
             restrict += 35;
         }
 
@@ -244,7 +244,7 @@ public class ComputerUtil {
         }
 
         // Then base on Targeting Restriction
-        final String[] validTgts = tgt.getValidTgts();
+        final String[] validTgts = (tgt == null ? new String[0] : tgt.getValidTgts());
         if (validTgts.length != 1 || !validTgts[0].equals("Card")) {
             restrict += 10;
         }

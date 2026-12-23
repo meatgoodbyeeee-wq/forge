@@ -566,6 +566,11 @@ public class AiCostDecision extends CostDecisionMakerBase {
             return PaymentDecision.card(getBestCreatureAI(hand));
         }
 
+        if (cost.getRevealFrom().contains(ZoneType.Battlefield)) { // "choose a creature you control or ...": its power counts
+            hand = CardLists.getValidCards(hand, type.split(";"), player, source, ability);
+            return hand.isEmpty() ? null : PaymentDecision.card(Aggregates.itemWithMax(hand, Card::getNetPower));
+        }
+
         int c = cost.getAbilityAmount(ability);
 
         final AiController aic = ((PlayerControllerAi)player.getController()).getAi();

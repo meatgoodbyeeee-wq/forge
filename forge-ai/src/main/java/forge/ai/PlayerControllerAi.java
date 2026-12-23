@@ -1603,8 +1603,23 @@ public class PlayerControllerAi extends PlayerController {
 
     @Override
     public TargetChoices chooseNewTargetsFor(SpellAbility ability, Predicate<GameObject> filter, boolean optional) {
-        // AI currently can't do this. But when it can it will need to be based on Ability API
-        return null;
+        final SpellAbility sa = ability.isWrapper() ? ((WrappedAbility) ability).getWrappedAbility() : ability;
+        // only an opponent's spell with one target is turned against them; otherwise the targets stay
+        if (!WholeSpellAi.enabled(player) || !sa.usesTargeting() || sa.getTargets().size() != 1 || sa.getActivatingPlayer() == null
+                || !sa.getActivatingPlayer().isOpponentOf(player)) {
+            return null;
+        }
+        final GameObject target = WholeSpellAi.newTarget(player, sa);
+        if (target == null || filter != null && !filter.test(target)) {
+            return null;
+        }
+        final Integer divided = sa.isDividedAsYouChoose() ? sa.getTotalDividedValue() : null;
+        sa.resetTargets();
+        sa.getTargets().add(target);
+        if (divided != null) {
+            sa.addDividedAllocation(target, divided);
+        }
+        return sa.getTargets();
     }
 
     @Override

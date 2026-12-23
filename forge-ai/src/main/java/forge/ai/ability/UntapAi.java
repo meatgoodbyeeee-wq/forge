@@ -3,6 +3,7 @@ package forge.ai.ability;
 import java.util.List;
 import java.util.Map;
 
+import forge.ai.WholeSpellAi;
 import forge.ai.AiAbilityDecision;
 import forge.ai.AiPlayDecision;
 import forge.ai.ComputerUtil;
@@ -154,7 +155,14 @@ public class UntapAi extends SpellAbilityAi {
             // who cares if its already untapped, it's only a subability?
         } else {
             if (!untapPrefTargeting(ai, sa, false)) {
-                return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                // the untapped land is a bonus on top of the spell: with none tapped, any land of ours will do
+                sa.resetTargets();
+                final Card land = WholeSpellAi.enabled(ai) && "Land".equals(sa.getParam("ValidTgts"))
+                        ? ai.getLandsInPlay().stream().filter(sa::canTarget).findFirst().orElse(null) : null;
+                if (land == null) {
+                    return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+                }
+                sa.getTargets().add(land);
             }
         }
 

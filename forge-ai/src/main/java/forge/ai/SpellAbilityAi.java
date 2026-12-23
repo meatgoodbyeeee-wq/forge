@@ -54,6 +54,10 @@ public abstract class SpellAbilityAi extends SpellAbilityEffect {
     };
 
     public final AiAbilityDecision canPlayWithSubs(final Player aiPlayer, final SpellAbility sa) {
+        final AiAbilityDecision whole = WholeSpellAi.consider(aiPlayer, sa);
+        if (whole != null) {
+            return whole;
+        }
         AiAbilityDecision decision = canPlay(aiPlayer, sa);
         if (!decision.willingToPlay() && !"PlayForSub".equals(sa.getParam("AILogic"))) {
             return decision;
@@ -270,7 +274,13 @@ public abstract class SpellAbilityAi extends SpellAbilityEffect {
         final AbilitySub subAb = ab.getSubAbility();
         AiAbilityDecision decision = SpellApiToAi.Converter.get(ab).chkDrawback(aiPlayer, ab);
         if (!decision.willingToPlay()) {
-            return decision;
+            if (ab.usesTargeting() && ab.getMinTargets() == 0 && WholeSpellAi.enabled(aiPlayer)) {
+                // "up to N targets" with nothing worth a target: the rest of the spell is still worth casting
+                ab.resetTargets();
+                decision = new AiAbilityDecision(100, AiPlayDecision.WillPlay);
+            } else {
+                return decision;
+            }
         }
 
         if (subAb == null) {

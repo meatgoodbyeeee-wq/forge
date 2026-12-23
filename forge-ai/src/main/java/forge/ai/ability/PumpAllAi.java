@@ -142,6 +142,14 @@ public class PumpAllAi extends PumpAiBase {
 
     @Override
     public AiAbilityDecision chkDrawback(Player aiPlayer, SpellAbility sa) {
+        if (sa.usesTargeting() && WholeSpellAi.enabled(aiPlayer)) {
+            final Player target = sa.isCurse() ? aiPlayer.getStrongestOpponent() : aiPlayer;
+            sa.resetTargets();
+            if (!sa.canTarget(target)) {
+                return new AiAbilityDecision(0, AiPlayDecision.TargetingFailed);
+            }
+            sa.getTargets().add(target);
+        }
         return new AiAbilityDecision(100, AiPlayDecision.WillPlay);
     }
 

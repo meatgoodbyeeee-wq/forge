@@ -204,6 +204,8 @@ public enum AiProps {
     COMBAT_DRILL_CAUTIOUS("false"),
     /** Also search boards with abilities the drill does not model: creatures count as their current P/T and keywords. */
     COMBAT_DRILL_APPROX("false"),
+    /** Card-specific decisions for spells the effect-by-effect checks never cast (see WholeSpellAi), with the related targeting fixes; off = the AI as it was. */
+    WHOLE_SPELL_LOGIC("true"),
     /** Replace the block declaration by the combat-drill search (odd plies: the search starts from their attack). */
     COMBAT_DRILL_BLOCK("false"),
     COMBAT_DRILL_BLOCK_MIN_PLY("3"),
