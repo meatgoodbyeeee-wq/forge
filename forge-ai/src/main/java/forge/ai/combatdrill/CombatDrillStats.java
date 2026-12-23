@@ -18,6 +18,15 @@ public final class CombatDrillStats {
     private static final Map<String, AtomicLong> SKIPS = new ConcurrentHashMap<>();
     private static final Map<Integer, AtomicLong> PLY = new ConcurrentHashMap<>();
 
+    /** The same counters for the block decision. */
+    static final AtomicLong blockCalls = new AtomicLong();
+    static final AtomicLong blockEligible = new AtomicLong();
+    static final AtomicLong blockTimeouts = new AtomicLong();
+    static final AtomicLong blockOverrides = new AtomicLong();
+    static final AtomicLong blockSaves = new AtomicLong();
+    static final AtomicLong blockWins = new AtomicLong();
+    static final AtomicLong blockNanos = new AtomicLong();
+
     private CombatDrillStats() { }
 
     static void skip(String why) {
@@ -29,7 +38,7 @@ public final class CombatDrillStats {
     }
 
     public static boolean isUsed() {
-        return calls.get() > 0;
+        return calls.get() > 0 || blockCalls.get() > 0;
     }
 
     public static String summary() {
@@ -40,6 +49,12 @@ public final class CombatDrillStats {
         long n = eligible.get();
         if (n > 0) {
             sb.append(String.format(" avgMs=%.1f", nanos.get() / 1e6 / n));
+        }
+        sb.append("\nCOMBAT-DRILL-BLOCK calls=").append(blockCalls).append(" eligible=").append(blockEligible)
+                .append(" timeouts=").append(blockTimeouts).append(" overrides=").append(blockOverrides)
+                .append(" (wins found=").append(blockWins).append(", losses avoided=").append(blockSaves).append(')');
+        if (blockEligible.get() > 0) {
+            sb.append(String.format(" avgMs=%.1f", blockNanos.get() / 1e6 / blockEligible.get()));
         }
         sb.append("\n  depth=").append(new TreeMap<>(PLY)).append(" skipped=").append(new TreeMap<>(SKIPS));
         return sb.toString();

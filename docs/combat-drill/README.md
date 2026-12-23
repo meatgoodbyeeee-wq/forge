@@ -138,9 +138,15 @@ java -cp out xc.XCheck cases.txt
 | Default / Drill | 9 | 11 | 差し替え 16回 |
 | Default / DrillDecisive | 8 | 12 | 差し替え 8回（勝ちを発見 3、負けを回避 5） |
 
+### ブロック側（2026-12-23）
+
+`CombatDrillBlock.java`＋`CombatDrillSolver.chooseBlock`。`COMBAT_DRILL_BLOCK=true` で有効（既定オフ）。相手の宣言済みの攻撃から読み始めるので手数は奇数（`COMBAT_DRILL_BLOCK_MIN_PLY`／`MAX_PLY`）。元のブロックより厳密に良いときだけ差し替える。ブロックできるかどうかは Forge のルール判定を使う。プロファイル：`BlockNow`（この戦闘だけ）、`BlockNear`（3手）、`BlockDeep`（3〜7手）。
+
+照合：`XCheckBlock.java`。陣営を入れ替えた盤面で、最善のブロックの値が JS 版の攻撃の値の符号反転と一致するか。移植元の engine.js（c0ef406）と全件一致。combat-drill の engine.js はその後に変わった（先制ダメージで決着した時の扱い、二段攻撃の割り振り、同じターンの勝ちの比べ方、くり返しの判定）が、Java 版には未反映なので、最新の engine.js とは一致しない。
+
 ## 5. 次にやること（案）
 
-1. ブロックの差し替え（`AiBlockController`）：今は攻撃だけなので、守る側の判断にもドリルを使う
+1. combat-drill のその後の修正（先制ダメージなど）を Java 版に反映する
 2. インスタント用エンジン（engine2.js）の移植（控えめ設定の結果からは優先度は下がった）
 3. 9体以上の盤面への対応：攻撃の候補を絞る近似探索（その場合は「完全一致」の照合から外れる）
 

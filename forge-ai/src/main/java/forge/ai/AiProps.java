@@ -201,7 +201,11 @@ public enum AiProps {
     /** Only decisive overrides while the opponent has an untapped land and a card in hand (possible instant). */
     COMBAT_DRILL_CAUTIOUS("false"),
     /** Also search boards with abilities the drill does not model: creatures count as their current P/T and keywords. */
-    COMBAT_DRILL_APPROX("false");
+    COMBAT_DRILL_APPROX("false"),
+    /** Replace the block declaration by the combat-drill search (odd plies: the search starts from their attack). */
+    COMBAT_DRILL_BLOCK("false"),
+    COMBAT_DRILL_BLOCK_MIN_PLY("3"),
+    COMBAT_DRILL_BLOCK_MAX_PLY("7");
     // Experimental features, must be promoted or removed after extensive testing and, ideally, defaulting
     // <-- There are no experimental options here -->
 

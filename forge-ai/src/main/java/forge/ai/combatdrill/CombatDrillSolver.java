@@ -364,6 +364,10 @@ public final class CombatDrillSolver {
     private int rootNoAttack;
     /** Creatures of side 0 tapped at the root: they stay tapped through the opponent's next turn. Extension. */
     private int rootStayTapped;
+    /** The same for side 1 when the search starts from its attack (block decision at the root). Extension. */
+    private int rootOppStayTapped;
+    /** rootBlocks[b] = attackers (bitmask) creature b of side 0 may block at the root; null = the drill's own rule. */
+    private int[] rootBlocks;
 
     public CombatDrillSolver(Creature[] me, Creature[] op, int maxPly) {
         if (me.length > MAX_PER_SIDE || op.length > MAX_PER_SIDE) {
@@ -447,6 +451,14 @@ public final class CombatDrillSolver {
 
     public void setRootStayTapped(int mask) {
         this.rootStayTapped = mask;
+    }
+
+    public void setRootOppStayTapped(int mask) {
+        this.rootOppStayTapped = mask;
+    }
+
+    public void setRootBlocks(int[] masks) {
+        this.rootBlocks = masks;
     }
 
     /** Absolute System.nanoTime() deadline; the search throws {@link TimeoutException} after it. */
@@ -607,6 +619,10 @@ public final class CombatDrillSolver {
         final int[] prevB;
         final int[] assign;
         final boolean maxer;
+        /** The root block decision with legality given from outside. */
+        final boolean rootBlock;
+        /** Block assignment (by {@code avail} position) that produced {@code worst}. */
+        int[] bestAssign;
         int a, b, worst;
         boolean stop;
 
@@ -616,6 +632,7 @@ public final class CombatDrillSolver {
             this.attackerMask = attackerMask;
             int att = st.turn;
             def = 1 - att;
+            rootBlock = ply == 0 && def == 0 && rootBlocks != null;
             Creature[] acs = sides[att], dcs = sides[def];
             attackers = new int[Integer.bitCount(attackerMask)];
             posOf = new int[acs.length];
@@ -640,7 +657,8 @@ public final class CombatDrillSolver {
                 prevB[k] = -1;
                 if (!symmetry) continue;
                 for (int q = k - 1; q >= 0; q--) {
-                    if (prevSame(def, avail[q], avail[k])) {
+                    if (prevSame(def, avail[q], avail[k])
+                            && (!rootBlock || rootBlocks[avail[q]] == rootBlocks[avail[k]])) {
                         prevB[k] = q;
                         break;
                     }
@@ -669,7 +687,8 @@ public final class CombatDrillSolver {
                     j = -1;
                 } else {
                     j = posOf[ci];
-                    if (j < 0 || !canBlock(blocker, attList[j])) continue;
+                    if (j < 0) continue;
+                    if (rootBlock ? (rootBlocks[avail[k]] >> ci & 1) == 0 : !canBlock(blocker, attList[j])) continue;
                 }
                 if (j < floor) continue;
                 assign[k] = j;
@@ -709,7 +728,10 @@ public final class CombatDrillSolver {
                 if (ov < worst) worst = ov;
                 if (worst < b) b = worst;
             } else {
-                if (ov > worst) worst = ov;
+                if (ov > worst) {
+                    worst = ov;
+                    if (ply == 0) bestAssign = assign.clone();
+                }
                 if (worst > a) a = worst;
             }
             if (a >= b) stop = true;
@@ -782,7 +804,7 @@ public final class CombatDrillSolver {
         int[][] rows = combatResults(att, attackerMask, attackers, avail, assign);
         int tappedAll = 0;
         for (int ai : attackers) if (!acs[ai].vg) tappedAll |= 1 << ai; // vigilance does not tap
-        if (ply == 0 && att == 0) tappedAll |= rootStayTapped;
+        if (ply == 0) tappedAll |= att == 0 ? rootStayTapped : rootOppStayTapped;
         List<State> res = new ArrayList<>(rows.length);
         long[] seen = new long[rows.length];
         int nSeen = 0;
@@ -847,6 +869,53 @@ public final class CombatDrillSolver {
             }
         }
         return new Choice(bestMask, best, pref);
+    }
+
+    /** Result of {@link #chooseBlock}. */
+    public static final class BlockChoice {
+        /** blocks[b] = attacker (creature index of side 1) that creature b of side 0 blocks, or -1. */
+        public final int[] blocks;
+        public final int value, preferredValue;
+
+        BlockChoice(int[] blocks, int value, int preferredValue) {
+            this.blocks = blocks;
+            this.value = value;
+            this.preferredValue = preferredValue;
+        }
+    }
+
+    /** Value of one block assignment (see {@link BlockChoice#blocks}) against side 1's attack at the root. */
+    public int blockValue(State root, int attackerMask, int[] blocks) {
+        BlockSearch bs = new BlockSearch(root, 0, attackerMask, -INF, INF);
+        for (int k = 0; k < bs.avail.length; k++) {
+            int target = blocks[bs.avail[k]];
+            bs.assign[k] = target < 0 ? -1 : bs.posOf[target];
+        }
+        bs.leaf();
+        return bs.worst;
+    }
+
+    /**
+     * Best block of side 0 against an attack side 1 has declared ({@code root.turn} must be 1). The preferred block
+     * is kept unless another one is strictly better.
+     */
+    public BlockChoice chooseBlock(State root, int attackerMask, int[] preferred) {
+        if (root.turn != 1) {
+            throw new IllegalArgumentException("side 1 must be attacking");
+        }
+        int pref = blockValue(root, attackerMask, preferred);
+        BlockSearch bs = new BlockSearch(root, 0, attackerMask, pref, INF);
+        bs.worst = pref;
+        bs.rec(0);
+        if (bs.bestAssign == null) {
+            return new BlockChoice(preferred, pref, pref);
+        }
+        int[] blocks = new int[sides[0].length];
+        java.util.Arrays.fill(blocks, -1);
+        for (int k = 0; k < bs.avail.length; k++) {
+            if (bs.bestAssign[k] >= 0) blocks[bs.avail[k]] = bs.attackers[bs.bestAssign[k]];
+        }
+        return new BlockChoice(blocks, bs.worst, pref);
     }
 
     /** {cls, n}: cls 1 = forced win, -1 = forced loss, 0 = open; n = on which of our attacks it ends. */

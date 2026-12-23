@@ -122,7 +122,7 @@ public final class CombatDrillAttack {
     }
 
     /** Approximate mode: a creature with abilities is worth more than its body, so do not trade it off as a vanilla one. */
-    private static int abilityValue(Card c) {
+    static int abilityValue(Card c) {
         int n = 0;
         for (Trigger t : c.getTriggers()) {
             if (!fromModeledKeyword(t) && !isOwnEtbTrigger(t)) {
@@ -364,7 +364,7 @@ public final class CombatDrillAttack {
         return true;
     }
 
-    private static String describe(Creature[] cs) {
+    static String describe(Creature[] cs) {
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < cs.length; i++) {
             if (i > 0) {

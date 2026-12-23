@@ -1626,6 +1626,23 @@ public class AiController {
             }
             AITimeoutTracker.end(id);
         }
+        refineBlocksWithCombatDrill(defender, combat);
+    }
+
+    /** The combat-drill search for our own blocks in the real game. Off unless the AI profile sets COMBAT_DRILL_BLOCK=true. */
+    private void refineBlocksWithCombatDrill(final Player defender, final Combat combat) {
+        if (defender != player || simMode != null || !getBoolProperty(AiProps.COMBAT_DRILL_BLOCK)
+                || !game.getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS)) {
+            return;
+        }
+        final forge.ai.combatdrill.CombatDrillAttack.Config cfg = new forge.ai.combatdrill.CombatDrillAttack.Config();
+        cfg.minPly = getIntProperty(AiProps.COMBAT_DRILL_BLOCK_MIN_PLY);
+        cfg.maxPly = getIntProperty(AiProps.COMBAT_DRILL_BLOCK_MAX_PLY);
+        cfg.budgetMs = getIntProperty(AiProps.COMBAT_DRILL_BUDGET_MS);
+        cfg.maxCreatures = getIntProperty(AiProps.COMBAT_DRILL_MAX_CREATURES);
+        cfg.verbose = getBoolProperty(AiProps.COMBAT_DRILL_VERBOSE);
+        cfg.approx = getBoolProperty(AiProps.COMBAT_DRILL_APPROX);
+        forge.ai.combatdrill.CombatDrillBlock.refine(defender, combat, cfg);
     }
 
     /** In a simulated game: the attack to declare instead of asking the heuristics (set by a rollout, used once). */
