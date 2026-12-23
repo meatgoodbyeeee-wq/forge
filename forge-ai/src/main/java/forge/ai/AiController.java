@@ -1629,7 +1629,7 @@ public class AiController {
         refineBlocksWithCombatDrill(defender, combat);
     }
 
-    /** The combat-drill search for our own blocks in the real game. Off unless the AI profile sets COMBAT_DRILL_BLOCK=true. */
+    /** The combat-drill search for our own blocks, also inside Flat Monte Carlo rollouts. Off unless the AI profile sets COMBAT_DRILL_BLOCK=true. */
     private void refineBlocksWithCombatDrill(final Player defender, final Combat combat) {
         if (defender != player || simMode != null || !getBoolProperty(AiProps.COMBAT_DRILL_BLOCK)
                 || !game.getPhaseHandler().is(PhaseType.COMBAT_DECLARE_BLOCKERS)) {
@@ -2560,7 +2560,7 @@ public class AiController {
             flatMcTurnSpentNanos = 0;
         }
         final FlatMonteCarloPicker.Config cfg = FlatMonteCarloPicker.Config.fromProfile(this, player);
-        if (flatMcMaxOverride != null ? flatMcMaxOverride : game.getAIFlatMonteCarloMax()) {
+        if (isFlatMonteCarloMax()) {
             cfg.maximized();
         } else if (game.getAIFlatMonteCarloLite()) {
             cfg.mobileLite();
@@ -2766,7 +2766,7 @@ public class AiController {
 
     /** Maximum strength (desktop matches): the attack search and broad discovery are part of it. */
     private boolean isFlatMonteCarloMax() {
-        return flatMcMaxOverride != null ? flatMcMaxOverride : game.getAIFlatMonteCarloMax();
+        return flatMcMaxOverride != null ? flatMcMaxOverride : game.getAIFlatMonteCarloMax() || getBoolProperty(AiProps.FLAT_MC_MAX);
     }
 
     /** Phone and tablet matches: the attack search is part of it too, within the small time limits. */
